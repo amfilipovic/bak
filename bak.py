@@ -1133,6 +1133,13 @@ def scope_text(stats):
     return "top level" if depth == 1 else f"{depth} levels"
 
 
+def covers_all(stats):
+    scope = stats.get("scope") or {}
+    if scope.get("files") is not None:
+        return False
+    return not scope.get("depth", 0) or stats.get("subdirs_skipped") == 0
+
+
 def acquire_lock(set_dir):
     path = os.path.join(set_dir, META_DIR, "lock")
     pid = 0
@@ -1316,7 +1323,8 @@ def snapshot_group(job, root, src, only):
                 pass
             stats = {k: counts[k] for k in ["files", "bytes", "cloned", "reused", "copied", "copied_bytes", "symlinks"]}
             stats.update({
-                "directories": counts["dirs"], "failed": len(ctx["problems"]), "seconds": round(seconds, 3),
+                "directories": counts["dirs"], "subdirs_skipped": counts["subdir"],
+                "failed": len(ctx["problems"]), "seconds": round(seconds, 3),
                 "options": options, "scope": {"files": only, "depth": flt["depth"]},
             })
             write_file(os.path.join(set_dir, META_DIR, f"{name}.json"), json.dumps(stats) + "\n")
@@ -1776,18 +1784,32 @@ def run_restore(args):
     original = source_dir(opts.path)
     root = backup_root(opts.output)
     # A snapshot may cover only part of a folder, so the nearest folder and the newest snapshot that hold the path are used.
-    snap = None
+    holding = []
     for src, set_dir, snaps in sets_above(root, original):
         rel = "" if original == src else os.path.relpath(original, src)
         hits = matching(snaps, opts.snapshot) if opts.snapshot else snaps
-        snap = next((s for s in reversed(hits) if not rel or os.path.lexists(os.path.join(s["path"], rel))), None)
-        if snap is not None:
+        holding = [s for s in hits if not rel or os.path.lexists(os.path.join(s["path"], rel))]
+        if holding:
             break
-    if snap is None:
+    if not holding:
         which = f"snapshot '{escape(opts.snapshot)}'" if opts.snapshot else "any snapshot"
         fail(f"'{escape(short(original))}' is not in {which} in [dim]{escape(short(root))}[/dim].")
-    item = os.path.join(snap["path"], rel) if rel else snap["path"]
-    whole = os.path.isdir(item) and not os.path.islink(item)
+    for s in holding:
+        s["item"] = os.path.join(s["path"], rel) if rel else s["path"]
+        s["whole"] = os.path.isdir(s["item"]) and not os.path.islink(s["item"])
+    snap = holding[-1]
+    notes = []
+    # A folder is restored from the newest snapshot that covers all of it, not from a later one of a few files.
+    if snap["whole"] and not opts.snapshot:
+        complete = [s for s in holding if s["whole"] and covers_all(read_stats(set_dir, s["name"]))]
+        if complete and complete[-1] is not snap:
+            newer = len(holding) - 1 - holding.index(complete[-1])
+            snap = complete[-1]
+            notes.append(f"{newer:,} newer snapshot{'s cover' if newer != 1 else ' covers'} only part of this folder. Use [cyan]-n[/cyan] to restore from one of them.")
+    item = snap["item"]
+    whole = snap["whole"]
+    if whole and not covers_all(read_stats(set_dir, snap["name"])):
+        notes.append(f"This snapshot covers only part of the folder ({scope_text(read_stats(set_dir, snap['name']))}). Use [cyan]bak list[/cyan] to see the others.")
 
     if opts.to:
         target = os.path.abspath(os.path.expanduser(opts.to))
@@ -1803,6 +1825,8 @@ def run_restore(args):
     show = c.is_terminal and not opts.quiet
     if show:
         print_header("bak restore", f"{snap['name']}  ·  {escape(shown(rel or short(src)))}")
+    for note in notes:
+        c.print(f"[yellow]→[/yellow] {note}")
 
     ctx = new_context(item, target, dry_run=opts.dry_run)
     counts = ctx["counts"]
