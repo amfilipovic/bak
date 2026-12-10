@@ -1124,20 +1124,24 @@ def open_set(directory, output):
     return src, set_dir, snaps
 
 
+def is_selection(stats):
+    options = stats.get("options") or {}
+    return bool(options.get("ext") or options.get("include") or options.get("min_size") or options.get("max_size"))
+
+
 def scope_text(stats):
     scope = stats.get("scope") or {}
     files = scope.get("files")
     if files is not None:
         return f"{len(files):,} file{'s' if len(files) != 1 else ''}"
     depth = scope.get("depth", 0)
-    if not depth:
-        return "all"
-    return "top level" if depth == 1 else f"{depth} levels"
+    text = "all" if not depth else "top level" if depth == 1 else f"{depth} levels"
+    return f"{text}, filtered" if is_selection(stats) else text
 
 
 def covers_all(stats):
     scope = stats.get("scope") or {}
-    if scope.get("files") is not None:
+    if scope.get("files") is not None or is_selection(stats):
         return False
     return not scope.get("depth", 0) or stats.get("subdirs_skipped") == 0
 
@@ -1176,8 +1180,11 @@ def release_lock(path):
 def scope_rank(stats):
     scope = stats.get("scope") or {}
     if scope.get("files") is not None:
-        return 0
-    return scope.get("depth", 0) or float("inf")
+        return (0, 0)
+    depth = scope.get("depth", 0)
+    if not depth or stats.get("subdirs_skipped") == 0:
+        depth = float("inf")
+    return (depth, 0 if is_selection(stats) else 1)
 
 
 def prune_plan(set_dir, snaps, keep, older):
