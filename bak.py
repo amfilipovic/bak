@@ -1064,7 +1064,8 @@ def find_set(root, src):
 
 def list_snapshots(set_dir):
     try:
-        names = sorted(n for n in os.listdir(set_dir) if SNAPSHOT_NAME.match(n) and os.path.isdir(os.path.join(set_dir, n)))
+        names = [n for n in os.listdir(set_dir) if SNAPSHOT_NAME.match(n) and os.path.isdir(os.path.join(set_dir, n))]
+        names.sort(key=lambda n: (n[:19], int(n[20:] or 1)))
     except OSError:
         return []
     return [{"name": n, "path": os.path.join(set_dir, n), "time": datetime.strptime(n[:19], STAMP)} for n in names]
@@ -1275,16 +1276,6 @@ def snapshot_group(job, root, src, only):
     set_dir = find_set(root, src)
     options, flt = group_filter(job, src)
 
-    snaps = list_snapshots(set_dir)
-    prev = snaps[-1]["path"] if snaps else None
-    name = datetime.now().strftime(STAMP)
-    n = 1
-    while os.path.lexists(os.path.join(set_dir, name)):
-        n += 1
-        name = f"{datetime.now().strftime(STAMP)}-{n}"
-    final = os.path.join(set_dir, name)
-    partial = final + PARTIAL
-
     lock = None
     if not dry_run:
         try:
@@ -1292,6 +1283,22 @@ def snapshot_group(job, root, src, only):
         except OSError as e:
             fail(f"Cannot create '{escape(set_dir)}': {escape(e.strerror or str(e))}")
         lock = acquire_lock(set_dir)
+
+    snaps = list_snapshots(set_dir)
+    prev = snaps[-1]["path"] if snaps else None
+    stamp = datetime.now().strftime(STAMP)
+    name = stamp
+    n = 1
+    # When the clock was set back, the new snapshot is numbered after the newest one, so names always sort in the order they were made.
+    if snaps and stamp <= snaps[-1]["name"][:19]:
+        stamp = snaps[-1]["name"][:19]
+        n = int(snaps[-1]["name"][20:] or 1) + 1
+        name = f"{stamp}-{n}"
+    while os.path.lexists(os.path.join(set_dir, name)):
+        n += 1
+        name = f"{stamp}-{n}"
+    final = os.path.join(set_dir, name)
+    partial = final + PARTIAL
 
     # Files named on the command line are stored as they are; filters only apply to what a search finds.
     sized = only is None

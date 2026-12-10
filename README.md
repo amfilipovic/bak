@@ -274,7 +274,7 @@ snapshot=$(python3 bak.py -r ~/Projects/app) && echo "Saved to $snapshot"
 
 The exit code is `0` on a clean run, `1` when `diff` finds differences or `verify` finds changed or missing files, and `2` on errors or unreadable files, making it safe to use in scripts.
 
-**Output file naming**: snapshots are named after the local date and time they were started (`2026-12-08_14-30-05`) and stored in a folder named after the backed-up folder. When two different folders share a name, the second one gets a short suffix (e.g., `app-3fa9c1`). Sidecar copies append `.bak` to the original filename (e.g., `report.docx` → `report.docx.bak`). With `-t`, a timestamp is added to sidecar and archive names (e.g., `report.docx_20261208-143022.bak`, `app_20261208-143022.zip`). Inside a mirror and an archive, each target keeps its own name.
+**Output file naming**: snapshots are named after the local date and time they were started (`2026-12-08_14-30-05`) and stored in a folder named after the backed-up folder. When two different folders share a name, the second one gets a short suffix (e.g., `app-3fa9c1`). If the clock was set back (e.g., at the end of daylight saving time), a new snapshot takes the name of the newest one with a number added (e.g., `2026-10-25_02-50-00-2`), so snapshots always sort in the order they were made. Sidecar copies append `.bak` to the original filename (e.g., `report.docx` → `report.docx.bak`). With `-t`, a timestamp is added to sidecar and archive names (e.g., `report.docx_20261208-143022.bak`, `app_20261208-143022.zip`). Inside a mirror and an archive, each target keeps its own name.
 
 ## Notes
 
