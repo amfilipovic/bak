@@ -1382,6 +1382,7 @@ def run_mirror(job):
     opts = job["opts"]
     dest = source_dir(opts.mirror)
     names = set()
+    owned = []
     for src, only in job["groups"].items():
         if dest == src:
             fail("The mirror cannot be the folder that is backed up.")
@@ -1389,11 +1390,35 @@ def run_mirror(job):
             if name in names:
                 fail(f"Two targets are named '{escape(name)}'. A mirror needs different names.")
             names.add(name)
+        if only is not None:
+            continue
+        name = os.path.basename(src) or "root"
+        dst = os.path.join(dest, name)
+        if name == META_DIR:
+            fail(f"A folder named '{META_DIR}' cannot be mirrored, because bak keeps its own notes under that name.")
+        if is_inside(src, dst):
+            fail(f"The mirror of '{escape(short(src))}' would be '{escape(short(dst))}', which is the folder itself or holds it. Choose another [cyan]-m[/cyan].")
+        # bak notes which folder each mirror belongs to, so --delete never empties a folder that is not a backup.
+        owner = mirror_owner(dest, name)
+        if owner is not None and owner != src:
+            fail(f"'{escape(short(dst))}' is the mirror of '{escape(short(owner))}'. Two folders cannot share one mirror.")
+        if owner is None and opts.delete:
+            try:
+                foreign = bool(os.listdir(dst))
+            except NotADirectoryError:
+                foreign = True
+            except OSError:
+                foreign = False
+            if foreign:
+                fail(f"'{escape(short(dst))}' already exists and was not made by bak, so [cyan]--delete[/cyan] could remove files that are not a backup. Run once without --delete to adopt it, or choose another [cyan]-m[/cyan].")
+        owned.append((name, src))
     if not opts.dry_run:
         try:
-            os.makedirs(dest, exist_ok=True)
+            os.makedirs(os.path.join(dest, META_DIR) if owned else dest, exist_ok=True)
+            for name, src in owned:
+                write_file(os.path.join(dest, META_DIR, name), src + "\n")
         except OSError as e:
-            fail(f"Cannot create '{escape(dest)}': {escape(e.strerror or str(e))}")
+            fail(f"Cannot write to '{escape(dest)}': {escape(e.strerror or str(e))}")
 
     counts = defaultdict(int)
     for src, only in job["groups"].items():
@@ -1413,6 +1438,14 @@ def run_mirror(job):
         job["problems"] += ctx["problems"]
     rows = [("Mirror", f"[dim]{escape(shown(short(dest)))}[/dim]")]
     return {"counts": counts, "rows": rows, "json": {"mirror": shown(dest)}, "stdout": [dest]}
+
+
+def mirror_owner(dest, name):
+    try:
+        with open(os.path.join(dest, META_DIR, name), encoding="utf-8", errors="surrogateescape") as f:
+            return f.read().strip()
+    except OSError:
+        return None
 
 
 def padded_read(f, short):
