@@ -114,7 +114,9 @@ def print_header(title, subtitle=""):
     body = f"[bold cyan]{title}[/bold cyan] [dim]v{VERSION}[/dim]"
     if subtitle:
         body += f"\n[dim]{subtitle}[/dim]"
-    c.print(Panel(body, border_style="cyan", width=PANEL_WIDTH, padding=(0, 1)))
+    # The panel widens for a long path, so the line under the title stays in one piece.
+    width = min(max(PANEL_WIDTH, len(Text.from_markup(subtitle).plain) + 4), max(PANEL_WIDTH, c.width))
+    c.print(Panel(body, border_style="cyan", width=width, padding=(0, 1)))
 
 
 def print_summary(title, rows):
