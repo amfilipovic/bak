@@ -106,7 +106,7 @@ WORKER = None
 
 
 def fail(msg):
-    c.print(f"[red]Error:[/red] {msg}")
+    c.print(f"[red]Error:[/red] {msg}", soft_wrap=True)
     sys.exit(EXIT_ERROR)
 
 
