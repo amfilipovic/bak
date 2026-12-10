@@ -2030,7 +2030,7 @@ def run_diff(args):
     sys.exit(EXIT_FAILED if report else EXIT_SUCCESS)
 
 
-def compare_files(state, wid, entry, bufs, views):
+def compare_files(state, wid, entry, bufs):
     try:
         a = os.open(entry["stored"], OPEN_FLAGS | NOFOLLOW)
         try:
@@ -2041,7 +2041,8 @@ def compare_files(state, wid, entry, bufs, views):
                     if HAS_READV:
                         n = os.readv(a, [bufs[0]])
                         m = os.readv(b, [bufs[1]])
-                        same = n == m and views[0][:n] == views[1][:m]
+                        # The buffers are compared directly, which is many times faster than comparing memoryview slices.
+                        same = n == m and (bufs[0] == bufs[1] if n == CHUNK_SIZE else bufs[0][:n] == bufs[1][:n])
                     else:
                         one = os.read(a, CHUNK_SIZE)
                         n = len(one)
@@ -2062,23 +2063,21 @@ def compare_files(state, wid, entry, bufs, views):
 def compare_worker(state, wid):
     entries = state["entries"]
     bufs = [bytearray(CHUNK_SIZE), bytearray(CHUNK_SIZE)]
-    views = [memoryview(b) for b in bufs]
     while not state["stop"].is_set():
         with state["lock"]:
             i = next(state["queue"], None)
         if i is None:
             return
-        compare_files(state, wid, entries[i], bufs, views)
+        compare_files(state, wid, entries[i], bufs)
 
 
 def tiny_worker(state):
     entries = state["entries"]
     bufs = [bytearray(CHUNK_SIZE), bytearray(CHUNK_SIZE)]
-    views = [memoryview(b) for b in bufs]
     for i in state["tiny"]:
         if state["stop"].is_set():
             return
-        compare_files(state, state["tiny_slot"], entries[i], bufs, views)
+        compare_files(state, state["tiny_slot"], entries[i], bufs)
 
 
 def run_comparing(entries, jobs, show):
