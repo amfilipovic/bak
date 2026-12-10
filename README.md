@@ -8,6 +8,7 @@
 
 1. `bak.py`: The main script containing all logic and the built-in help reference.
 2. `~/Backups/<folder>/`: Created automatically when a snapshot is made. Holds one subfolder per snapshot (e.g., `2026-12-08_14-30-05`), a `latest` link to the newest one, and a `.bak` folder with bookkeeping.
+3. `<mirror>/.bak/`: Created automatically inside a mirror directory. Records which source each mirrored folder belongs to.
 
 ## Dependencies
 
@@ -60,7 +61,7 @@ If no target is given, the current directory is used. Subdirectories are include
 
 Without a command, `bak` backs up the given files and directories into a snapshot. With `-s` it writes a copy next to each file instead, with `-a` one archive, and with `-m` a mirror; one of these forms is used per run. `list` shows the snapshots of a folder. `restore` brings back a file or folder from a snapshot. `diff` shows what was added, changed, or removed since a snapshot. `verify` compares a snapshot with the folder byte by byte. `prune` deletes old snapshots.
 
-A snapshot is chosen with `-n` by its name, by the start of its name (`2026-12-08`), by number (`1` is the newest), or as `latest`.
+A snapshot is chosen with `-n` by its name, by the start of its name (`2026-12-08`), by number (`1` is the newest), or as `latest`. Without `-n`, `diff` and `verify` use the newest snapshot, and `restore` uses the newest one that holds the path.
 
 ### Options
 
@@ -90,7 +91,7 @@ A snapshot is chosen with `-n` by its name, by the start of its name (`2026-12-0
 | `--max-size SIZE` | Skip files larger than SIZE |
 | `--json FILE` | Export the result as JSON (`-` writes to stdout) |
 | `--dry-run` | Preview what would be backed up, restored, or deleted without writing anything |
-| `-n, --snapshot NAME` | With `restore`, `diff`, `verify`: the snapshot to use (default: the newest) |
+| `-n, --snapshot NAME` | With `restore`, `diff`, `verify`: the snapshot to use (default: the newest; for `restore`, the newest that holds the path) |
 | `--to PATH` | With `restore`: restore to PATH |
 | `-v, --verbose` | With `diff` and `verify`: list every file (`verify`: files that are OK too) |
 | `--no-new` | With `verify`: do not report files that are missing from the snapshot |
@@ -290,7 +291,7 @@ The exit code is `0` on a clean run, `1` when `diff` finds differences or `verif
 - Changes are detected by size, modification time, and permissions, as `rsync` does. A file rewritten with identical size and timestamp is treated as unchanged in snapshots on another disk and in mirrors. `verify` reads the content and catches this for snapshots.
 - Existing sidecar, archive, and JSON files are never overwritten without `-f`. An existing sidecar copy is reported as kept.
 - Inside a mirror, each target is stored under its own name, so two targets with the same name cannot share a mirror or an archive. Without `--delete` nothing is ever removed from a mirror.
-- A `.bak` folder inside the mirror directory records which source each mirrored folder belongs to. `--delete` is refused for a folder that already exists and was not made by `bak`, so a folder that is not a backup is never emptied by mistake; run once without `--delete` to adopt it. A different source with the same name cannot use the same mirror.
+- A `.bak` folder inside the mirror directory records which source each mirrored folder belongs to. `--delete` is refused for a folder that already exists and was not made by `bak`, so a folder that is not a backup is never emptied by mistake; run once without `--delete` to adopt it. A different source with the same name cannot use the same mirror, and a mirror cannot be the source folder itself or a folder that holds it.
 - `--delete` only looks at folders that were searched: a subfolder that was not searched because `-r` is missing, and a file that was left out by a filter, stay in the mirror. If the source folder is empty, nothing is deleted, in case a drive is simply not connected.
 - Permissions, modification times, and extended attributes are preserved in snapshots, sidecar copies, and mirrors. Access control lists are not copied, so folders that macOS protects against deletion (e.g., Downloads) can still be pruned from the backup. Archives keep permissions and modification times to the second.
 - Symbolic links are stored as links unless `-L` is given; `-s` skips them. With `-L`, a link to a folder is stored as a copy of that folder, and a link that leads back to a folder it is inside of is left out. Sockets, pipes, and devices are skipped. All of these are counted in the `Skipped` line of the summary, together with subdirectories that were not searched.

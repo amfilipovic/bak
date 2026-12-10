@@ -2321,6 +2321,7 @@ def usage():
     out.print("[yellow]Snapshots:[/yellow]")
     out.print("  NAME is a snapshot name, the start of one (2026-12-08),")
     out.print("  a number (1 is the newest), or latest.")
+    out.print("  Without -n, restore uses the newest snapshot that holds the path.")
     out.print()
     out.print("[yellow]Env:[/yellow]")
     out.print("  [cyan]BAK_DEST[/cyan]                 Replace the default backup location")
