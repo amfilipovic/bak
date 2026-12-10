@@ -698,17 +698,15 @@ def scan_tree(ctx, flt, skip_rel, status):
     make_dirs = not ctx["dry_run"] and ctx["mode"] != "sidecar"
     batches = []
     dirs = []
-    seen = root_key(ctx["src"]) if flt["follow"] else set()
     found = 0
-    stack = [("", 1)]
+    stack = [("", 1, root_key(ctx["src"]) if flt["follow"] else None)]
     while stack:
-        rel, depth = stack.pop()
+        rel, depth, above = stack.pop()
         src_dir = f"{ctx['src']}/{rel}" if rel else ctx["src"]
         dst_dir = f"{ctx['dst']}/{rel}" if rel else ctx["dst"]
         try:
             with os.scandir(src_dir) as it:
-                # With -L the order decides which of two links to one directory is stored, so it matches walk.
-                items = sorted(it, key=lambda de: de.name) if flt["follow"] else list(it)
+                items = list(it)
         except OSError as e:
             problems.append((src_dir, e.strerror or str(e)))
             continue
@@ -732,14 +730,17 @@ def scan_tree(ctx, flt, skip_rel, status):
                     counts["subdir"] += 1
                     continue
                 st = de.stat(follow_symlinks=flt["follow"])
+                below = None
                 if flt["follow"]:
-                    if (st.st_dev, st.st_ino) in seen:
+                    # With -L a link that leads back to a folder it is inside of would never end, so it is left out.
+                    if (st.st_dev, st.st_ino) in above:
+                        counts["symlink"] += 1
                         continue
-                    seen.add((st.st_dev, st.st_ino))
+                    below = above | {(st.st_dev, st.st_ino)}
                 if make_dirs:
                     make_dir(ctx, f"{dst_dir}/{name}", st)
                 dirs.append((sub, st))
-                subdirs.append((sub, depth + 1))
+                subdirs.append((sub, depth + 1, below))
             except OSError as e:
                 problems.append((f"{src_dir}/{name}", e.strerror or str(e)))
         stack += reversed(subdirs)
@@ -977,10 +978,9 @@ def root_key(root):
 
 def walk(root, flt, problems, skip_rel=None, skipped=None, with_dirs=False):
     skipped = defaultdict(int) if skipped is None else skipped
-    seen = root_key(root) if flt["follow"] else set()
-    stack = [("", 1)]
+    stack = [("", 1, root_key(root) if flt["follow"] else None)]
     while stack:
-        rel_dir, depth = stack.pop()
+        rel_dir, depth, above = stack.pop()
         path = f"{root}/{rel_dir}" if rel_dir else root
         try:
             with os.scandir(path) as it:
@@ -1003,11 +1003,13 @@ def walk(root, flt, problems, skip_rel=None, skipped=None, with_dirs=False):
                     if flt["depth"] and depth >= flt["depth"]:
                         skipped["subdir"] += 1
                         continue
+                    below = None
                     if flt["follow"]:
-                        if (st.st_dev, st.st_ino) in seen:
+                        if (st.st_dev, st.st_ino) in above:
+                            skipped["symlink"] += 1
                             continue
-                        seen.add((st.st_dev, st.st_ino))
-                    subdirs.append(rel)
+                        below = above | {(st.st_dev, st.st_ino)}
+                    subdirs.append((rel, below))
                     if with_dirs:
                         yield rel, st
                 elif stat.S_ISLNK(st.st_mode):
@@ -1021,8 +1023,8 @@ def walk(root, flt, problems, skip_rel=None, skipped=None, with_dirs=False):
                     skipped["special"] += 1
             except OSError as e:
                 problems.append((f"{path}/{name}", e.strerror or str(e)))
-        for sub in reversed(subdirs):
-            stack.append((sub, depth + 1))
+        for sub, below in reversed(subdirs):
+            stack.append((sub, depth + 1, below))
 
 
 def collect(root, flt, problems, show, label, skip_rel=None):
